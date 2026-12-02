@@ -415,6 +415,12 @@ jobs:
               ls -l ../luajit2/src/*.a ../luajit2/src/*.lib ../luajit2/src/*.dll 2>/dev/null || true
               exit 1
             }
+          # nginx 的 openssl 构建规则用 $(MAKE), 会继承父级 -j$(nproc) 的 jobserver;
+          # OpenSSL 3.5.10 的 depend 在 Windows 上并发重建 Makefile 并原子 rename,
+          # 多个 openssl make 抢同一文件 -> "Device or resource busy" (Error 16)。
+          # 只让 openssl 子 make 串行, nginx 自身仍保持 -j$(nproc)。
+          perl -pi -e 's/\$\(MAKE\)/\$(MAKE) -j1/g' objs/Makefile
+          grep -A5 'openssl/.openssl/include/openssl/ssl.h:' objs/Makefile | head -6
           mingw32-make -j$(nproc)
           # mingw32-make install
           # 修复 Windows 可执行文件扩展名
