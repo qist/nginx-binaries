@@ -113,30 +113,21 @@ fi
 # /apps/nginx/log/, 只适用于 waf 被放到 conf/waf 的 apps 布局。打包布局是
 # <prefix>/lua/waf/rule-config + <prefix>/logs, 直接跑会因规则文件读不到而
 # 静默放行所有攻击请求。这里按实际文件存在性回退到 <prefix> 布局。
-if [ -f "$LUA_ROOT/waf/config.lua" ] && ! grep -q "NGX_WAF_LAYOUT_AUTODETECT" "$LUA_ROOT/waf/config.lua"; then
-  cat >> "$LUA_ROOT/waf/config.lua" <<'LUA'
-
--- NGX_WAF_LAYOUT_AUTODETECT
--- 默认 config_rule_dir/config_log_dir 指向 /apps/nginx/conf/waf/*, 只适用于
--- 老式 conf/waf 布局。打包布局是 <prefix>/lua/waf/rule-config + <prefix>/logs。
--- 检测顺序: 先打包布局 (同机存在旧 /apps 残留规则时优先用包内自带, 规则版本
--- 与二进制匹配), 再回退 /apps; 都没有则保持默认, 避免 WAF 静默失效。
-local function __ngx_waf_exists(p)
-    local f = io.open(p, "r")
-    if f then f:close(); return true end
-    return false
-end
-local __prefix = ngx.config.prefix()
-if __ngx_waf_exists(__prefix .. "lua/waf/rule-config/url.rule") then
-    config_rule_dir = __prefix .. "lua/waf/rule-config"
-    config_log_dir = __prefix .. "logs/"
-elseif not __ngx_waf_exists(config_rule_dir .. "/url.rule") then
-    if __ngx_waf_exists(__prefix .. "conf/waf/rule-config/url.rule") then
-        config_rule_dir = __prefix .. "conf/waf/rule-config"
-        config_log_dir = __prefix .. "log/"
-    end
-end
-LUA
+# WAF 路径与上传扫描: 直接改写 config.lua 原始配置行 (配置只有一处定义, 不追加覆盖块)
+# 1) 路径改为 prefix 相对: 上游写死 /apps/nginx/*, 只适配老式 conf/waf 布局;
+#    打包布局统一是 <prefix>/lua/waf/rule-config + <prefix>/logs, 相对化后
+#    任何 prefix 部署 (BT/apps/FHS/Windows) 都正确, 不再依赖运行时探测
+# 2) 上传扫描: 开启 multipart 流式内容扫描 (拦图片马/上传马; 默认 off 时落临时
+#    文件的上传内容不扫), body 上限 8M 与 php post_max_size 对齐, 超过 fail-closed
+# 注: sed -i.bak 兼容 GNU/BSD, 用完删备份; 幂等, 重复执行结果不变
+if [ -f "$LUA_ROOT/waf/config.lua" ]; then
+  sed -i.bak \
+    -e 's|^config_rule_dir = .*|config_rule_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/lua/waf/rule-config"|' \
+    -e 's|^config_log_dir = .*|config_log_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/logs/"|' \
+    -e 's|^config_multipart_streaming_check = .*|config_multipart_streaming_check = "on"|' \
+    -e 's|^config_post_body_scan_limit = .*|config_post_body_scan_limit = 8388608|' \
+    "$LUA_ROOT/waf/config.lua"
+  rm -f "$LUA_ROOT/waf/config.lua.bak"
 fi
 
 echo "==> lua 生态安装完成 -> $LUA_ROOT"
