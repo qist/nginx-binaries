@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # ci-prepare.sh - 准备「非 nginx 模块」的核心依赖
-#   (OpenSSL 源码 / LuaJIT / mimalloc / 纯 lua 生态: resty-* + dkjson shim + luasocket shim + qist/waf)
+#   (OpenSSL 源码 / LuaJIT / mimalloc / image_filter 静态库 libgd+jpeg+png /
+#    纯 lua 生态: resty-* + dkjson shim + luasocket shim + qist/waf)
 #
 # 第三方 nginx 模块 + 系统依赖库 (pcre2/zlib/xz/libxml2/libxslt) 由 ci-setup-deps.sh 负责。
 #
@@ -13,5 +14,7 @@ echo "==> [ci-prepare] root=$ROOT work=$WORK"
 bash "$SCRIPT_DIR/build-libs.sh" openssl
 bash "$SCRIPT_DIR/build-libs.sh" luajit
 bash "$SCRIPT_DIR/build-libs.sh" mimalloc
+# image_filter 静态依赖 (libgd + libjpeg-turbo + libpng), Windows 不走本脚本
+bash "$SCRIPT_DIR/build-libs.sh" gd
 bash "$SCRIPT_DIR/build-libs.sh" luavm
 echo "==> [ci-prepare] 完成"

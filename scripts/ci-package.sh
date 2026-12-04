@@ -53,6 +53,10 @@ fi
 if [ -f "$ROOT/config/nginx.quic.lua.conf" ]; then
   cp "$ROOT/config/nginx.quic.lua.conf" "$OUT/conf/nginx.quic.lua.conf"
 fi
+# 宝塔布局示例 (lua 按 apps 同构目录: <prefix>/lua/waf)
+if [ -f "$ROOT/config/nginx.bt.lua.conf" ]; then
+  cp "$ROOT/config/nginx.bt.lua.conf" "$OUT/conf/nginx.bt.lua.conf"
+fi
 
 cd /tmp
 if [ "$FMT" = "zip" ]; then

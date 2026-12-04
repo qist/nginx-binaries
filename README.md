@@ -44,6 +44,7 @@
 - `--with-http_random_index_module` - 随机首页
 - `--with-http_slice_module` - 切片（断点续传/范围）
 - `--with-http_xslt_module` - XSLT 转换
+- `--with-http_image_filter_module` - 实时图片缩放/裁剪（静态链入 libgd + libjpeg-turbo + libpng）
 - `--with-file-aio` - 异步文件 I/O
 - `--with-threads` - 线程池
 - `--with-stream` - TCP/UDP 流模块
@@ -78,6 +79,7 @@
 - `lua-nginx-module` - Lua 脚本支持（基于 LuaJIT）
 - `stream-lua-nginx-module` - 流模块 Lua 脚本支持
 - `lua-upstream-nginx-module` - 上游 Lua 管理接口
+- `nginx-sticky-module-ng` - 基于 Cookie 的会话保持（全局默认编入）
 
 ### 内置 Lua 生态（静态编入，无需运行时安装）
 - **LuaJIT 2.1**（openresty/luajit2，静态库 + FFI）

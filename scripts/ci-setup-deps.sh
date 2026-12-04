@@ -136,6 +136,8 @@ clone https://github.com/google/ngx_brotli.git                                ng
 clone https://github.com/openresty/lua-nginx-module.git                       lua-nginx-module
 clone https://github.com/openresty/stream-lua-nginx-module.git                stream-lua-nginx-module
 clone https://github.com/openresty/lua-upstream-nginx-module.git              lua-upstream-nginx-module
+# 会话保持模块 (纯 C, 无外部依赖; nginx >=1.29 的 cookie API 补丁在 build-nginx*.sh 里自动应用)
+clone https://github.com/Refinitiv/nginx-sticky-module-ng.git                  nginx-sticky-module-ng
 
 # ---------- 2. 依赖库 (pcre2 / zlib / xz / libxml2 / libxslt / brotli) ----------
 echo "==> 编译依赖库到 $LIBS_PREFIX"

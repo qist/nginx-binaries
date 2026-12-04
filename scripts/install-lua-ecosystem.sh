@@ -117,18 +117,23 @@ if [ -f "$LUA_ROOT/waf/config.lua" ] && ! grep -q "NGX_WAF_LAYOUT_AUTODETECT" "$
   cat >> "$LUA_ROOT/waf/config.lua" <<'LUA'
 
 -- NGX_WAF_LAYOUT_AUTODETECT
--- 默认 config_rule_dir/config_log_dir 指向 /apps/nginx/*, 规则目录不可用时
--- 回退到 prefix 下的打包布局 (Windows / Linux 通用), 避免 WAF 静默失效。
+-- 默认 config_rule_dir/config_log_dir 指向 /apps/nginx/conf/waf/*, 只适用于
+-- 老式 conf/waf 布局。打包布局是 <prefix>/lua/waf/rule-config + <prefix>/logs。
+-- 检测顺序: 先打包布局 (同机存在旧 /apps 残留规则时优先用包内自带, 规则版本
+-- 与二进制匹配), 再回退 /apps; 都没有则保持默认, 避免 WAF 静默失效。
 local function __ngx_waf_exists(p)
     local f = io.open(p, "r")
     if f then f:close(); return true end
     return false
 end
-if not __ngx_waf_exists(config_rule_dir .. "/url.rule") then
-    local __p = ngx.config.prefix()
-    if __ngx_waf_exists(__p .. "lua/waf/rule-config/url.rule") then
-        config_rule_dir = __p .. "lua/waf/rule-config"
-        config_log_dir = __p .. "logs/"
+local __prefix = ngx.config.prefix()
+if __ngx_waf_exists(__prefix .. "lua/waf/rule-config/url.rule") then
+    config_rule_dir = __prefix .. "lua/waf/rule-config"
+    config_log_dir = __prefix .. "logs/"
+elseif not __ngx_waf_exists(config_rule_dir .. "/url.rule") then
+    if __ngx_waf_exists(__prefix .. "conf/waf/rule-config/url.rule") then
+        config_rule_dir = __prefix .. "conf/waf/rule-config"
+        config_log_dir = __prefix .. "log/"
     end
 end
 LUA

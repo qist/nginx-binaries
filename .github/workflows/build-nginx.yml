@@ -174,7 +174,9 @@ jobs:
           EOF
           yum install -y gcc gcc-c++ make git patch perl perl-IPC-Cmd perl-Time-Piece autoconf automake libtool \
             devtoolset-9-gcc devtoolset-9-gcc-c++ devtoolset-9-binutils \
-            xz pkgconfig curl file
+            xz pkgconfig curl file nasm
+          # 注: CentOS7 的 nasm 是 2.10, 低于 libjpeg-turbo SIMD 要求的 2.13;
+          # build-libs.sh 的 ensure_nasm 会自动从源码构建 nasm 2.16.03
           # 启用 devtoolset-9 (gcc 9)
           source /opt/rh/devtoolset-9/enable
           # CentOS 7 官方源无 cmake3(EPEL 已 EOL), 改用 Kitware 预编译 cmake 3.27
@@ -195,7 +197,7 @@ jobs:
         run: |
           VERSION=${{ needs.check-version.outputs.new_version }}
           docker run --rm --platform linux/${{ matrix.arch }} -v $PWD:/workspace -w /workspace -e GITHUB_TOKEN ${{ matrix.docker-image }} \
-            sh -c "set -ex && apk update && apk add build-base git patch perl autoconf automake libtool cmake pkgconfig linux-headers curl xz bash sed coreutils &&
+            sh -c "set -ex && apk update && apk add build-base git patch perl autoconf automake libtool cmake pkgconfig linux-headers curl xz bash sed coreutils nasm &&
             MODULE_ROOT=/workspace LIBS_PREFIX=/workspace/libs bash /workspace/scripts/ci-build.sh /workspace $VERSION ${{ matrix.suffix }} tar.gz"
             # 注: 必须装 GNU coreutils(cat -s) + GNU sed (Alpine 默认 busybox 不支持)。
             # ngx_devel_kit 的 auto/build 用 cat -s 读数据文件、GNU sed 扩展正则生成
@@ -208,7 +210,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=${{ needs.check-version.outputs.new_version }}
-          brew install pcre zlib cmake pkg-config autoconf automake libtool
+          brew install pcre zlib cmake pkg-config autoconf automake libtool nasm
           cd $GITHUB_WORKSPACE
           MODULE_ROOT=$GITHUB_WORKSPACE LIBS_PREFIX=$GITHUB_WORKSPACE/libs \
             bash scripts/ci-build.sh $GITHUB_WORKSPACE $VERSION ${{ matrix.suffix }} tar.gz
@@ -533,6 +535,8 @@ jobs:
             - Lua scripting (LuaJIT + lua-nginx-module + resty-* ecosystem + cjson/dkjson shims + qist/waf)
             - Headers more
             - VTS (Virtual host traffic status)
+            - Image filter (static libgd + libjpeg-turbo + libpng, JPEG/PNG/GIF; Windows excluded)
+            - Sticky session (nginx-sticky-module-ng; Windows excluded)
             - And more...
             
             ## Platforms

@@ -47,6 +47,11 @@ WORK="${WORK:-$ROOT/work}"
 NGINX_VER="${NGINX_VER:-1.31.9}"
 OPENSSL_VER="${OPENSSL_VER:-3.5.9}"
 
+# image_filter 默认静态编入 (依赖 build-libs.sh gd 产出的 libgd/libjpeg/libpng)
+WITH_IMAGE_FILTER="${WITH_IMAGE_FILTER:-1}"
+# sticky 会话保持模块默认编入 (纯 C, 无外部依赖)
+WITH_STICKY="${WITH_STICKY:-1}"
+
 # 第三方模块源码所在根目录 (CI docker 内为 /workspace, 直编 / macos 为 $GITHUB_WORKSPACE, 本机为 $ROOT)
 MODULE_ROOT="${MODULE_ROOT:-$ROOT}"
 # 依赖库 (pcre2/zlib/xz/libxml2/libxslt) 安装前缀; CI docker 用 /workspace/libs, 直编用 $GITHUB_WORKSPACE/libs
@@ -94,6 +99,25 @@ export CFLAGS="$XML_LIBS"
 # XML/XSLT 库只通过下方 LD_OPT 的 -Wl,-Bstatic ... -Wl,-Bdynamic 包裹静态链入.
 export LDFLAGS="-L$LIBS_PREFIX/lib"
 
+# ---------- image_filter 静态依赖定位 (libgd + jpeg + png 全部 .a) ----------
+IMAGE_FILTER_OPT=""
+GD_STATIC_LIBS=""
+if [ "$WITH_IMAGE_FILTER" = "1" ]; then
+  GD_A="$(ls "$LIBS_PREFIX"/lib*/libgd.a 2>/dev/null | head -1)"
+  JPEG_A="$(ls "$LIBS_PREFIX"/lib*/libjpeg.a 2>/dev/null | head -1)"
+  PNG_A="$(ls "$LIBS_PREFIX"/lib*/libpng.a 2>/dev/null | head -1)"
+  if [ -n "$GD_A" ] && [ -n "$JPEG_A" ] && [ -n "$PNG_A" ] && [ -f "$LIBS_PREFIX/include/gd.h" ]; then
+    IMAGE_FILTER_OPT="--with-http_image_filter_module"
+    GD_STATIC_LIBS="$GD_A $JPEG_A $PNG_A"
+    echo "==> image_filter: 静态 libgd ($GD_A)"
+  else
+    echo "!! WITH_IMAGE_FILTER=1 但 $LIBS_PREFIX 缺少静态 libgd/libjpeg/libpng 或 gd.h" >&2
+    echo "   先执行: LIBS_PREFIX=$LIBS_PREFIX bash scripts/build-libs.sh gd" >&2
+    echo "   或设 WITH_IMAGE_FILTER=0 关闭该模块" >&2
+    exit 1
+  fi
+fi
+
 # ---------- 平台相关链接参数 (LuaJIT + mimalloc 静态编入) ----------
 if [ "$PLATFORM" = "macos" ]; then
   # macOS (ld64): 不用 -Bstatic。
@@ -106,7 +130,7 @@ if [ "$PLATFORM" = "macos" ]; then
   # (luajit 不与系统符号冲突, 且 lua 模块需强制纳入其所有符号)。
   LD_OPT="-L$LUAJIT_LIB -L$MIMALLOC_LIB"
   LD_OPT="$LD_OPT -Wl,-force_load,$LUAJIT_LIB/libluajit-5.1.a"
-  LD_OPT="$LD_OPT -lmimalloc -lexslt -lxslt -lxml2 -lz -liconv"
+  LD_OPT="$LD_OPT -lmimalloc $GD_STATIC_LIBS -lexslt -lxslt -lxml2 -lz -liconv"
   # macOS 编译额外屏蔽若干告警
   CC_WARN="-Wno-pragma-pack -Wno-unused-but-set-variable -Wno-incompatible-pointer-types -Wno-compare-distinct-pointer-types"
 else
@@ -132,7 +156,7 @@ if [ "$PLATFORM" = "macos" ]; then
 else
   # Linux: 用 -Bstatic 包裹静态库, -Bdynamic 收尾 (避免命中系统 .so)
   LD_OPT="$LD_OPT -Wl,--as-needed -Wl,-z,relro -Wl,-z,now -Wl,-Bstatic"
-  LD_OPT="$LD_OPT $XML_LIB_DIR/libexslt.a $XML_LIB_DIR/libxslt.a $XML_LIB_DIR/libxml2.a $XML_LIB_DIR/libz.a"
+  LD_OPT="$LD_OPT $GD_STATIC_LIBS $XML_LIB_DIR/libexslt.a $XML_LIB_DIR/libxslt.a $XML_LIB_DIR/libxml2.a $XML_LIB_DIR/libz.a"
   LD_OPT="$LD_OPT -Wl,-Bdynamic -lm"
 fi
 
@@ -179,6 +203,22 @@ bash "$ROOT/scripts/apply-nginx-patches.sh" "$SRC" "$NGINX_VER"
 if grep -q "proxy_protocol_var" "$SRC/src/stream/ngx_stream_proxy_module.c" 2>/dev/null; then
   # 能力标记：面板/运维可用 `nginx -V 2>&1 | grep NGX_STREAM_PP_VAR` 判断是否支持
   CC_OPT="$CC_OPT -DNGX_STREAM_PP_VAR"
+fi
+
+# ---------- 可选模块: sticky 会话保持 (默认编入) ----------
+EXTRA_MODULE_OPT=""
+if [ "$WITH_STICKY" = "1" ]; then
+  STICKY_DIR="$MODULE_ROOT/nginx-sticky-module-ng"
+  if [ ! -d "$STICKY_DIR" ]; then
+    echo "==> 拉取 nginx-sticky-module-ng"
+    git clone --depth=1 https://github.com/Refinitiv/nginx-sticky-module-ng.git "$STICKY_DIR"
+  fi
+  # nginx >= 1.29 重构了 cookie 头解析, 上游模块仍用旧 API; 打兼容补丁 (幂等)
+  if grep -q 'headers_in\.cookies' "$STICKY_DIR/ngx_http_sticky_module.c" 2>/dev/null; then
+    echo "==> 应用 nginx-sticky-module-ng 兼容补丁 (nginx 1.29+ cookie API)"
+    patch -p1 -d "$STICKY_DIR" < "$ROOT/patches/nginx-sticky-module-ng.patch"
+  fi
+  EXTRA_MODULE_OPT="--add-module=$STICKY_DIR"
 fi
 
 # ---------- configure (整合 yml 全部模块, 只增不删) ----------
@@ -257,6 +297,8 @@ echo "==> configure nginx ($PLATFORM)"
   --add-module="$MODULE_ROOT/lua-nginx-module" \
   --add-module="$MODULE_ROOT/stream-lua-nginx-module" \
   --add-module="$MODULE_ROOT/lua-upstream-nginx-module" \
+  $IMAGE_FILTER_OPT \
+  $EXTRA_MODULE_OPT \
   --with-cc-opt="$CC_OPT" \
   --with-ld-opt="$LD_OPT"
 

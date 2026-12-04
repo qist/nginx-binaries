@@ -9,3 +9,5 @@ extracted_logs_*/
 nginx_*_*.tar.gz
 nginx_*_*.zip
 openssl-*/
+# build-nginx-bt.sh 按需克隆的第三方模块
+nginx-sticky-module-ng/

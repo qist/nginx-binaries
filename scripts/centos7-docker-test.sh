@@ -49,10 +49,30 @@ yum install -y git curl wget tar pkgconfig autoconf automake libtool \
   make perl perl-Time-Piece perl-IPC-Cmd patch file
 # devtoolset-9 提供 gcc 9(老 gcc 4.8.5 编不了 mimalloc 2.1.9)
 yum install -y devtoolset-9-gcc devtoolset-9-gcc-c++
+# 注: 不装 yum 里的 nasm — CentOS7 源只有 2.10, 低于 libjpeg-turbo SIMD 要求的
+# 2.13, 装了也会被拒。build-libs.sh 的 ensure_nasm 检测到无/版本不足时,
+# 会自动从源码构建 nasm 2.16.03 供本次构建使用 (与 CI 行为一致)。
 
 # 3) cmake 3.27(Kitware 预编译 x86_64;xz 要求 >=3.20)
-curl -sL -o /tmp/cmake.tar.gz \
-  https://github.com/Kitware/CMake/releases/download/v3.27.9/cmake-3.27.9-linux-x86_64.tar.gz
+# 优先使用挂载目录里预下载的 tarball (宿主网络更稳, 避免容器内代理卡死);
+# 否则带连接/总超时与重试, 防止 curl 无限挂起。
+CMAKE_TAR=/workspace/cmake-3.27.9-linux-x86_64.tar.gz
+if [ -f "$CMAKE_TAR" ]; then
+  cp "$CMAKE_TAR" /tmp/cmake.tar.gz
+  echo "cmake tarball 使用本地预下载: $CMAKE_TAR"
+else
+  n=0
+  while :; do
+    if curl -fsSL --connect-timeout 20 --max-time 300 -o /tmp/cmake.tar.gz \
+      https://github.com/Kitware/CMake/releases/download/v3.27.9/cmake-3.27.9-linux-x86_64.tar.gz; then
+      break
+    fi
+    n=$((n+1))
+    [ "$n" -ge 3 ] && { echo "!! cmake 下载连续 3 次失败, 中止"; exit 1; }
+    echo "!! cmake 下载失败, 重试 $n/3 ..."
+    sleep 5
+  done
+fi
 tar xzf /tmp/cmake.tar.gz -C /tmp
 ln -sf /tmp/cmake-3.27.9-linux-x86_64/bin/cmake /usr/local/bin/cmake
 cmake --version | head -1
