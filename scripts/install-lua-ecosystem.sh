@@ -123,7 +123,7 @@ fi
 if [ -f "$LUA_ROOT/waf/config.lua" ]; then
   sed -i.bak \
     -e 's|^config_rule_dir = .*|config_rule_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/lua/waf/rule-config"|' \
-    -e 's|^config_log_dir = .*|config_log_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/logs/"|' \
+    -e 's|^config_log_dir = .*|config_log_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/log/"|' \
     -e 's|^config_multipart_streaming_check = .*|config_multipart_streaming_check = "on"|' \
     -e 's|^config_post_body_scan_limit = .*|config_post_body_scan_limit = 8388608|' \
     "$LUA_ROOT/waf/config.lua"
