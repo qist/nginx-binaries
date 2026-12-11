@@ -146,49 +146,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION=${{ needs.check-version.outputs.new_version }}
+          ARCH=${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
           docker run --rm --platform linux/${{ matrix.arch }} -v $PWD:/workspace -w /workspace -e GITHUB_TOKEN ${{ matrix.docker-image }} \
             bash -c "set -ex
-            # 安装官方 vault 归档源 + SCL(devtoolset-9)
-            # arm64 源在 altarch 路径下, x86_64 在常规路径 (Actions 表达式直接拼 URL, 避免变量被外层 shell 展开)
-            cat > /etc/yum.repos.d/CentOS-Base.repo <<EOF
-          [base]
-          name=CentOS-7.9.2009 - Base
-          baseurl=https://vault.centos.org${{ matrix.arch == 'arm64' && '/altarch' || '' }}/7.9.2009/os/${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}/
-          gpgcheck=0
-          enabled=1
-          [updates]
-          name=CentOS-7.9.2009 - Updates
-          baseurl=https://vault.centos.org${{ matrix.arch == 'arm64' && '/altarch' || '' }}/7.9.2009/updates/${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}/
-          gpgcheck=0
-          enabled=1
-          [extras]
-          name=CentOS-7.9.2009 - Extras
-          baseurl=https://vault.centos.org${{ matrix.arch == 'arm64' && '/altarch' || '' }}/7.9.2009/extras/${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}/
-          gpgcheck=0
-          enabled=1
-          [sclo-rh]
-          name=CentOS-7.9.2009 - SCLo-rh
-          baseurl=https://vault.centos.org${{ matrix.arch == 'arm64' && '/altarch' || '' }}/7.9.2009/sclo/${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}/rh/
-          gpgcheck=0
-          enabled=1
-          EOF
-          yum install -y gcc gcc-c++ make git patch perl perl-IPC-Cmd perl-Time-Piece autoconf automake libtool \
-            devtoolset-9-gcc devtoolset-9-gcc-c++ devtoolset-9-binutils \
-            xz pkgconfig curl file nasm
-          # 注: CentOS7 的 nasm 是 2.10, 低于 libjpeg-turbo SIMD 要求的 2.13;
-          # build-libs.sh 的 ensure_nasm 会自动从源码构建 nasm 2.16.03
-          # 启用 devtoolset-9 (gcc 9)
-          source /opt/rh/devtoolset-9/enable
-          # CentOS 7 官方源无 cmake3(EPEL 已 EOL), 改用 Kitware 预编译 cmake 3.27
-          # (xz/libxslt/brotli/mimalloc 均要求 >=3.20)。按架构选包, 软链到 /usr/local/bin/cmake。
-          CMAKE_ARCH=${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}
-          curl -sL -o /tmp/cmake.tar.gz \
-            https://github.com/Kitware/CMake/releases/download/v3.27.9/cmake-3.27.9-linux-\${CMAKE_ARCH}.tar.gz
-          tar xzf /tmp/cmake.tar.gz -C /tmp
-          ln -sf /tmp/cmake-3.27.9-linux-\${CMAKE_ARCH}/bin/cmake /usr/local/bin/cmake
-          cmake --version | head -1
-          MODULE_ROOT=/workspace LIBS_PREFIX=/workspace/libs \
-            bash /workspace/scripts/ci-build.sh /workspace $VERSION ${{ matrix.suffix }} tar.gz"
+            # 环境准备抽到 scripts/ci-centos7-env.sh (与 build-layouts job 共用)
+            source /workspace/scripts/ci-centos7-env.sh $ARCH
+            MODULE_ROOT=/workspace LIBS_PREFIX=/workspace/libs \
+              bash /workspace/scripts/ci-build.sh /workspace $VERSION ${{ matrix.suffix }} tar.gz"
 
       - name: Build with Docker (Alpine)
         if: matrix.use-docker && matrix.os == 'alpine'
@@ -463,6 +427,45 @@ jobs:
           name: nginx_${{ needs.check-version.outputs.new_version }}_${{ matrix.suffix }}
           path: nginx_${{ needs.check-version.outputs.new_version }}_${{ matrix.suffix }}.*
 
+  # ── 布局变体包: apps / bt / fhs (仅 glibc_amd64, 与默认布局并行构建) ----------
+  # 同一份源码与依赖, 仅安装布局不同 (NGINX_BUILD_SCRIPT 切换构建脚本):
+  #   apps -> prefix /apps/nginx, sbin /usr/sbin/nginx, conf /etc/nginx, user nginx
+  #   bt   -> prefix /www/server/nginx, user www (宝塔)
+  #   fhs  -> prefix /usr/share/nginx, sbin /usr/sbin/nginx, conf /etc/nginx, user nginx
+  # 产物名 nginx_<ver>_<layout>_glibc_amd64.tar.gz, release 的 download pattern
+  # (nginx_<ver>_*) 与 force-rebuild 清理逻辑自动覆盖, 无需单独适配。
+  build-layouts:
+    name: Build nginx ${{ needs.check-version.outputs.new_version }} ${{ matrix.layout }}_glibc_amd64
+    needs: check-version
+    if: needs.check-version.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [apps, bt, fhs]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build with Docker (CentOS 7, ${{ matrix.layout }} layout)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=${{ needs.check-version.outputs.new_version }}
+          docker run --rm --platform linux/amd64 -v $PWD:/workspace -w /workspace \
+            -e GITHUB_TOKEN -e NGINX_BUILD_SCRIPT=build-nginx-${{ matrix.layout }}.sh \
+            centos:7.9.2009 \
+            bash -c "set -ex
+            source /workspace/scripts/ci-centos7-env.sh x86_64
+            MODULE_ROOT=/workspace LIBS_PREFIX=/workspace/libs \
+              bash /workspace/scripts/ci-build.sh /workspace $VERSION ${{ matrix.layout }}_glibc_amd64 tar.gz"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nginx_${{ needs.check-version.outputs.new_version }}_${{ matrix.layout }}_glibc_amd64
+          path: nginx_${{ needs.check-version.outputs.new_version }}_${{ matrix.layout }}_glibc_amd64.*
+
   # ── 补丁功能冒烟：用最小构建（仅 stream）验证 proxy_protocol 变量 ----------
   # 打包产物带 lua/mimalloc 等大量模块，在 runner 上未必能启动（与补丁无关），
   # 因此这里单独从同一份源码+同一个补丁编译一个最小 nginx 做端到端断言：
@@ -492,7 +495,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [check-version, build, smoke-patch]
+    needs: [check-version, build, smoke-patch, build-layouts]
     if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -544,6 +547,11 @@ jobs:
             - Alpine / musl (amd64, arm64)
             - macOS (amd64, arm64)
             - Windows (amd64) — no HTTP/3 (QUIC)
+            
+            ## Layout variants (Linux glibc amd64)
+            - `*_apps_glibc_amd64.tar.gz` — prefix /apps/nginx, sbin /usr/sbin/nginx, conf /etc/nginx, user nginx
+            - `*_bt_glibc_amd64.tar.gz` — 宝塔: prefix /www/server/nginx, user www
+            - `*_fhs_glibc_amd64.tar.gz` — FHS: prefix /usr/share/nginx, sbin /usr/sbin/nginx, conf /etc/nginx, user nginx
           files: artifacts/**/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
