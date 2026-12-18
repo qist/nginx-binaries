@@ -12,7 +12,7 @@
 #                        dkjson.lua
 #                        socket.lua (纯 lua 占位, 在 nginx 内桥接 ngx.socket)
 #                        resty/...  (lua-resty-* 生态全部纯 lua)
-#                        nginxguard/...  (qist/nginxguard 纯 lua 防火墙)
+#                        waf/...    (qist/waf 纯 lua 防火墙)
 #
 # 设计要点:
 #   * 不编译任何 lua C 扩展 —— lua-cjson / luasocket 都是纯 lua 实现, 跨平台一致

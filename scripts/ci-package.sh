@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# ci-package.sh - 打包 nginx 产物 (二进制 + conf + 纯 lua 生态 + nginxguard 配置示例)
+# ci-package.sh - 打包 nginx 产物 (二进制 + conf + 纯 lua 生态 + waf 配置示例)
 #
 # 用法: ci-package.sh <root> <version> <suffix> [tar.gz|zip]
 #   root    : 仓库根 (CI 内 docker=/workspace, direct/macOS=$GITHUB_WORKSPACE)
@@ -38,9 +38,9 @@ fi
 cp -R "$NGX/conf" "$OUT/conf"
 cp -R "$NGX/docs/html" "$OUT/html" 2>/dev/null || true
 
-# 纯 lua 生态 + nginxguard
-# WAF 代码与规则由 build-libs.sh 拉取 (qist/nginxguard main) 并放入 $WORK/lua/nginxguard/,
-# 随此处的整体拷贝进入包内 —— 布局: <root>/lua/nginxguard/{*.lua, rule-config/}
+# 纯 lua 生态 + waf
+# WAF 代码与规则由 build-libs.sh 拉取 (qist/nginxguard main) 并放入 $WORK/lua/waf/,
+# 随此处的整体拷贝进入包内 —— 布局: <root>/lua/waf/{*.lua, rule-config/}
 if [ -d "$WORK/lua" ]; then
   cp -R "$WORK/lua" "$OUT/lua"
 fi
@@ -49,11 +49,11 @@ if [ -d "$WORK/luajit/usr/local/share/lua" ]; then
   cp -R "$WORK/luajit/usr/local/share/lua" "$OUT/luajit-share/lua"
 fi
 
-# nginxguard / lua 配置示例
+# waf / lua 配置示例
 if [ -f "$ROOT/config/nginx.quic.lua.conf" ]; then
   cp "$ROOT/config/nginx.quic.lua.conf" "$OUT/conf/nginx.quic.lua.conf"
 fi
-# 宝塔布局示例 (lua 按 apps 同构目录: <prefix>/lua/nginxguard)
+# 宝塔布局示例 (lua 按 apps 同构目录: <prefix>/lua/waf)
 if [ -f "$ROOT/config/nginx.bt.lua.conf" ]; then
   cp "$ROOT/config/nginx.bt.lua.conf" "$OUT/conf/nginx.bt.lua.conf"
 fi

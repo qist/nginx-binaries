@@ -342,10 +342,10 @@ LDD objs/nginx | grep -E "ssl|crypto|luajit|mimalloc" && echo "    ⚠️ 仍有
 # 提示 lua_package_path 配置
 echo
 echo "==> nginx.conf 需包含:"
-echo "   lua_package_path \"$LUA_ROOT/?.lua;$LUA_ROOT/?/init.lua;$LUA_ROOT/nginxguard/?.lua;$LUAJIT_LIB/../share/lua/5.1/?.lua;;\";"
+echo "   lua_package_path \"$LUA_ROOT/?.lua;$LUA_ROOT/?/init.lua;$LUA_ROOT/waf/?.lua;$LUAJIT_LIB/../share/lua/5.1/?.lua;;\";"
 echo "   # WAF 挂载示例:"
-echo "   #   init_by_lua_file $LUA_ROOT/nginxguard/init.lua;"
-echo "   #   access_by_lua_file $LUA_ROOT/nginxguard/access.lua;"
+echo "   #   init_by_lua_file $LUA_ROOT/waf/init.lua;"
+echo "   #   access_by_lua_file $LUA_ROOT/waf/access.lua;"
 
 # ---------- 功能冒烟 (stream pp-var) ----------
 # 只做“编译过”不够：补丁打歪时 nginx -t 仍可能通过，必须抓后端首包验证。
