@@ -2,7 +2,7 @@
 #
 # ci-prepare.sh - 准备「非 nginx 模块」的核心依赖
 #   (OpenSSL 源码 / LuaJIT / mimalloc / image_filter 静态库 libgd+jpeg+png /
-#    纯 lua 生态: resty-* + dkjson shim + luasocket shim + qist/waf)
+#    纯 lua 生态: resty-* + dkjson shim + luasocket shim + qist/nginxguard (WAF 代码与规则, 由 install-lua-ecosystem.sh 拉取)
 #
 # 第三方 nginx 模块 + 系统依赖库 (pcre2/zlib/xz/libxml2/libxslt) 由 ci-setup-deps.sh 负责。
 #
