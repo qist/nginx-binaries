@@ -290,7 +290,7 @@ jobs:
           cmake --install out
           cd ../../..
 
-          # 纯 lua 生态 (resty-*/dkjson/cjson 垫片/socket 桥/waf, 与 Linux 包同一脚本)
+          # 纯 lua 生态 (resty-*/dkjson/cjson 垫片/socket 桥/nginxguard, 与 Linux 包同一脚本)
           bash scripts/install-lua-ecosystem.sh "$PWD/lua"
 
           cd pcre2
@@ -535,7 +535,7 @@ jobs:
             
             ## Included Modules
             - HTTP/3 (QUIC) support via OpenSSL (version resolved at build time, pinned per security policy — see build log; Windows excluded) + nginx native HTTP/3 module
-            - Lua scripting (LuaJIT + lua-nginx-module + resty-* ecosystem + cjson/dkjson shims + qist/waf)
+            - Lua scripting (LuaJIT + lua-nginx-module + resty-* ecosystem + cjson/dkjson shims + qist/nginxguard)
             - Headers more
             - VTS (Virtual host traffic status)
             - Image filter (static libgd + libjpeg-turbo + libpng, JPEG/PNG/GIF; Windows excluded)

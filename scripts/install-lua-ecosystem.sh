@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install-lua-ecosystem.sh - 安装纯 lua 生态 (resty-* + dkjson + cjson 垫片 + socket 桥 + waf)
+# install-lua-ecosystem.sh - 安装纯 lua 生态 (resty-* + dkjson + cjson 垫片 + socket 桥 + nginxguard)
 #
 # 全部为纯 lua 文件拷贝, 不编译任何 C 扩展 (lua-cjson 用纯 lua 垫片、luasocket 用
 # cosocket 桥接) —— Linux / Windows / macOS 构建共用此单一代码路径:
@@ -33,7 +33,7 @@ RESTY_LIBS=(
 DKJSON_REPO="https://github.com/LuaDist/dkjson.git"
 WAF_REPO="https://github.com/qist/nginxguard.git"
 
-mkdir -p "$LUA_ROOT/resty" "$LUA_ROOT/waf"
+mkdir -p "$LUA_ROOT/resty" "$LUA_ROOT/nginxguard"
 
 # 1. resty-* 生态: 复制各仓库 lib/ 下的 lua 文件
 for repo in "${RESTY_LIBS[@]}"; do
@@ -48,13 +48,13 @@ for repo in "${RESTY_LIBS[@]}"; do
   fi
 done
 
-# 2. dkjson (纯 lua JSON) + cjson 垫片 (满足 waf 的 require("cjson"))
+# 2. dkjson (纯 lua JSON) + cjson 垫片 (满足 nginxguard 的 require("cjson"))
 echo "    - dkjson + cjson 垫片"
 git clone --depth=1 --quiet "$DKJSON_REPO" "$WORK/dkjson-tmp"
 cp "$WORK/dkjson-tmp/dkjson.lua" "$LUA_ROOT/dkjson.lua"
 cat > "$LUA_ROOT/cjson.lua" <<'LUA'
 -- 纯 lua 的 cjson 兼容垫片, 内部用 dkjson 实现
--- 满足 waf 的 require("cjson") / cjson.encode / cjson.decode
+-- 满足 nginxguard 的 require("cjson") / cjson.encode / cjson.decode
 local dkjson = require("dkjson")
 local cjson = {}
 function cjson.encode(v)
@@ -101,33 +101,33 @@ end
 return socket
 LUA
 
-# 4. qist/waf 纯 lua 防火墙
-echo "    - qist/waf"
-git clone --depth=1 --quiet "$WAF_REPO" "$WORK/waf-tmp"
-cp "$WORK/waf-tmp"/*.lua "$LUA_ROOT/waf/" 2>/dev/null || true
-if [ -d "$WORK/waf-tmp/rule-config" ]; then
-  cp -r "$WORK/waf-tmp/rule-config" "$LUA_ROOT/waf/rule-config"
+# 4. qist/nginxguard 纯 lua 防火墙
+echo "    - qist/nginxguard"
+git clone --depth=1 --quiet "$WAF_REPO" "$WORK/nginxguard-tmp"
+cp "$WORK/nginxguard-tmp"/*.lua "$LUA_ROOT/nginxguard/" 2>/dev/null || true
+if [ -d "$WORK/nginxguard-tmp/rule-config" ]; then
+  cp -r "$WORK/nginxguard-tmp/rule-config" "$LUA_ROOT/nginxguard/rule-config"
 fi
 
 # 上游 config.lua 把规则/日志目录写死为 /apps/nginx/conf/waf/rule-config 与
 # /apps/nginx/log/, 只适用于 waf 被放到 conf/waf 的 apps 布局。打包布局是
-# <prefix>/lua/waf/rule-config + <prefix>/logs, 直接跑会因规则文件读不到而
+# <prefix>/lua/nginxguard/rule-config + <prefix>/logs, 直接跑会因规则文件读不到而
 # 静默放行所有攻击请求。这里按实际文件存在性回退到 <prefix> 布局。
 # WAF 路径与上传扫描: 直接改写 config.lua 原始配置行 (配置只有一处定义, 不追加覆盖块)
 # 1) 路径改为 prefix 相对: 上游写死 /apps/nginx/*, 只适配老式 conf/waf 布局;
-#    打包布局统一是 <prefix>/lua/waf/rule-config + <prefix>/logs, 相对化后
+#    打包布局统一是 <prefix>/lua/nginxguard/rule-config + <prefix>/logs, 相对化后
 #    任何 prefix 部署 (BT/apps/FHS/Windows) 都正确, 不再依赖运行时探测
 # 2) 上传扫描: 开启 multipart 流式内容扫描 (拦图片马/上传马; 默认 off 时落临时
 #    文件的上传内容不扫), body 上限 8M 与 php post_max_size 对齐, 超过 fail-closed
 # 注: sed -i.bak 兼容 GNU/BSD, 用完删备份; 幂等, 重复执行结果不变
-if [ -f "$LUA_ROOT/waf/config.lua" ]; then
+if [ -f "$LUA_ROOT/nginxguard/config.lua" ]; then
   sed -i.bak \
-    -e 's|^config_rule_dir = .*|config_rule_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/lua/waf/rule-config"|' \
+    -e 's|^config_rule_dir = .*|config_rule_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/lua/nginxguard/rule-config"|' \
     -e 's|^config_log_dir = .*|config_log_dir = (ngx.config.prefix() or "/apps/nginx/") .. "/logs/"|' \
     -e 's|^config_multipart_streaming_check = .*|config_multipart_streaming_check = "on"|' \
     -e 's|^config_post_body_scan_limit = .*|config_post_body_scan_limit = 8388608|' \
-    "$LUA_ROOT/waf/config.lua"
-  rm -f "$LUA_ROOT/waf/config.lua.bak"
+    "$LUA_ROOT/nginxguard/config.lua"
+  rm -f "$LUA_ROOT/nginxguard/config.lua.bak"
 fi
 
 echo "==> lua 生态安装完成 -> $LUA_ROOT"
